@@ -2097,6 +2097,11 @@ export class RunHandler {
         name: tool.name,
         description: tool.description ?? "",
         parameters: createToolSchema(tool),
+        // Lets the runtime tell a question to a person from an action when the
+        // call has no result.
+        ...(tool.type === "human-in-the-loop"
+          ? { metadata: { copilotkit: { humanInTheLoop: true } } }
+          : {}),
       }));
   }
 

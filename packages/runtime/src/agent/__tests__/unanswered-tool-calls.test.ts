@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { EventType } from "@ag-ui/client";
-import type { Message, ResumeEntry } from "@ag-ui/client";
+import type { Message, ResumeEntry, Tool } from "@ag-ui/client";
 import { z } from "zod";
 import { BuiltInAgent, defineTool } from "../index";
 import { collectEvents, createDefaultInput } from "./agent-test-helpers";
@@ -55,8 +55,10 @@ const resolved = (interruptId: string): ResumeEntry => ({
 const unknown = (id: string, name = "lookup") =>
   `result ${id} ${name} "No result was recorded for this call, so it may or may not have run. Check before you repeat it."`;
 
-const unapproved =
-  'result a approve "No answer from the person was recorded for this request. Do not assume one. Ask again if you still need it."';
+const unanswered = (id: string, name: string) =>
+  `result ${id} ${name} "No answer from the person was recorded for this request. Do not assume one. Ask again if you still need it."`;
+
+const unapproved = unanswered("a", "approve");
 
 const approve = defineTool({
   name: "approve",
@@ -69,6 +71,7 @@ async function runHistory(
   messages: Message[],
   resume?: ResumeEntry[],
   systemPrompt?: string,
+  tools: Tool[] = [],
 ) {
   const model = new MockLanguageModelV3({
     doStream: async () => ({
@@ -93,7 +96,7 @@ async function runHistory(
   });
   const events = await collectEvents(
     new BuiltInAgent({ model, prompt: systemPrompt, tools: [approve] }).run(
-      createDefaultInput({ messages, resume }),
+      createDefaultInput({ messages, resume, tools }),
     ),
   );
 
@@ -541,6 +544,56 @@ describe("BuiltInAgent history with unanswered tool calls (#7100)", () => {
       });
     },
   );
+
+  describe("a frontend tool that asks a person", () => {
+    const ask: Tool = {
+      name: "ask",
+      description: "Ask a person to approve",
+      parameters: { type: "object", properties: {} },
+      metadata: { copilotkit: { humanInTheLoop: true } },
+    };
+    const promptOf = async (messages: Message[], tool = ask) =>
+      (await runHistory(messages, undefined, undefined, [tool])).prompt;
+
+    it("does not say an unanswered request may have run", async () => {
+      expect(await promptOf([calls(["a"], "", "ask"), user("next")])).toEqual([
+        "assistant: call a ask",
+        `tool: ${unanswered("a", "ask")}`,
+        "user: next",
+      ]);
+    });
+
+    it("says an open call may have run without the mark", async () => {
+      expect(
+        await promptOf([calls(["a"], "", "ask"), user("next")], {
+          ...ask,
+          metadata: undefined,
+        }),
+      ).toEqual([
+        "assistant: call a ask",
+        `tool: ${unknown("a", "ask")}`,
+        "user: next",
+      ]);
+    });
+
+    it("keeps its stored answer when another tool reuses the id", async () => {
+      expect(
+        await promptOf([
+          reusing(["ask"]),
+          reusing(["charge"]),
+          result("a", "yes"),
+          result("a", "charged"),
+          user("next"),
+        ]),
+      ).toEqual([
+        "assistant: call a ask",
+        'tool: result a ask "yes"',
+        "assistant: call a charge",
+        'tool: result a charge "charged"',
+        "user: next",
+      ]);
+    });
+  });
 
   it("sends the system prompt before a history that is one open call", async () => {
     expect(await runHistory([calls(["a"])], undefined, "Be brief.")).toEqual({

@@ -2,7 +2,7 @@ import type { ModelMessage, ToolCallPart, ToolResultPart } from "ai";
 
 const UNKNOWN_OUTCOME =
   "No result was recorded for this call, so it may or may not have run. Check before you repeat it.";
-const UNANSWERED_INTERRUPT =
+const UNANSWERED_REQUEST =
   "No answer from the person was recorded for this request. Do not assume one. Ask again if you still need it.";
 
 interface Step {
@@ -42,7 +42,7 @@ function reusesIdForAnotherCall(step: Step, calls: ToolCallPart[]): boolean {
 
 function missingResults(
   { messages, answered }: Step,
-  interruptToolNames: ReadonlySet<string>,
+  personToolNames: ReadonlySet<string>,
 ): ModelMessage[] {
   const missing = new Map(
     messages
@@ -59,8 +59,8 @@ function missingResults(
         toolName,
         output: {
           type: "text",
-          value: interruptToolNames.has(toolName)
-            ? UNANSWERED_INTERRUPT
+          value: personToolNames.has(toolName)
+            ? UNANSWERED_REQUEST
             : UNKNOWN_OUTCOME,
         },
       },
@@ -130,9 +130,15 @@ function matchResults(
   );
 }
 
+/**
+ * `interruptToolNames` are answered by a resume entry. `personToolNames` are all
+ * tools that ask a person, and only choose the text for a missing answer:
+ * a frontend human-in-the-loop tool stores its answer like any other tool.
+ */
 export function pairToolCalls(
   messages: ModelMessage[],
   interruptToolNames: ReadonlySet<string>,
+  personToolNames: ReadonlySet<string>,
   resumeAnswers: ReadonlySet<ModelMessage>,
 ): ModelMessage[] {
   const steps: Step[] = [];
@@ -189,7 +195,7 @@ export function pairToolCalls(
     return [
       ...issued.slice(0, end),
       ...step.results,
-      ...missingResults(step, interruptToolNames),
+      ...missingResults(step, personToolNames),
       ...issued.slice(end),
     ];
   });

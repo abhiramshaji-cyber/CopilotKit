@@ -107,7 +107,8 @@ export type FrontendTool<
    * Human-in-the-loop handlers are restored from history replay;
    * other handlers only with `reconnectBehavior: "resume-pending"`. Tools
    * without a handler restore missing empty completion results automatically.
-   * This field is not sent to the agent as part of the tool schema.
+   * This field is not part of the tool schema. For a human-in-the-loop tool, the
+   * agent gets `metadata.copilotkit.humanInTheLoop` instead.
    */
   type?: "frontend" | "human-in-the-loop";
   name: string;

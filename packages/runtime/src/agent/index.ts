@@ -1582,9 +1582,16 @@ export class BuiltInAgent extends AbstractAgent {
       const interruptToolNames = new Set(
         (config.tools ?? []).filter((t) => t.interrupt).map((t) => t.name),
       );
+      const personToolNames = new Set([
+        ...interruptToolNames,
+        ...input.tools
+          .filter((t) => t.metadata?.copilotkit?.humanInTheLoop === true)
+          .map((t) => t.name),
+      ]);
       const pairedMessages = pairToolCalls(
         messages,
         interruptToolNames,
+        personToolNames,
         resumeAnswers,
       );
 
